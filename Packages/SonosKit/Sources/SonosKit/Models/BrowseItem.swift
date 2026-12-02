@@ -56,6 +56,7 @@ public struct BrowseItem: Identifiable, Equatable {
     public var resourceMetadata: String? // DIDL metadata for playback
     public var serviceDescriptor: String? // SA_RINCON descriptor from desc element
     public var releaseDate: Date? // Release date from service API (iTunes, Spotify, etc.)
+    public var summary: String?
     public var playbackStrategy: BrowsePlaybackStrategy = .directURIWithDIDL
     /// The unmapped `upnp:class` from the server's DIDL. `BrowseItemClass`
     /// folds every non-audio class into `.unknown`, which erases the one
@@ -71,7 +72,8 @@ public struct BrowseItem: Identifiable, Equatable {
     public init(id objectID: String, title: String = "", artist: String = "", album: String = "",
                 albumArtURI: String? = nil, itemClass: BrowseItemClass = .unknown,
                 resourceURI: String? = nil, resourceMetadata: String? = nil,
-                serviceDescriptor: String? = nil, releaseDate: Date? = nil) {
+                serviceDescriptor: String? = nil, releaseDate: Date? = nil,
+                summary: String? = nil) {
         self.instanceID = UUID()
         self.objectID = objectID
         self.title = title
@@ -83,6 +85,7 @@ public struct BrowseItem: Identifiable, Equatable {
         self.resourceMetadata = resourceMetadata
         self.serviceDescriptor = serviceDescriptor
         self.releaseDate = releaseDate
+        self.summary = summary
     }
 
     public var isContainer: Bool {

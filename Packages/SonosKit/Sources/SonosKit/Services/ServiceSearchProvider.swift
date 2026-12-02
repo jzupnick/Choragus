@@ -1185,7 +1185,9 @@ public final class ServiceSearchProvider {
             albumArtURI: smapi.albumArtURI.isEmpty ? nil : smapi.albumArtURI,
             itemClass: itemClass,
             resourceURI: playURI,
-            resourceMetadata: didlMeta
+            resourceMetadata: didlMeta,
+            releaseDate: Self.parseISODate(smapi.releaseDate),
+            summary: smapi.summary.isEmpty ? nil : smapi.summary
         )
         // SMAPI search items resolve via getMediaURI before play; the
         // resolved URL carries credentials and plays with empty DIDL.

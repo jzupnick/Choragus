@@ -196,6 +196,23 @@ struct BrowseView: View {
     }
 }
 
+private struct NugsRadioFavorite: Codable, Identifiable {
+    let serviceID: Int
+    let itemID: String
+    let title: String
+
+    var id: String { "\(serviceID):\(itemID)" }
+
+    static func read(_ raw: String) -> [NugsRadioFavorite] {
+        (try? JSONDecoder().decode([NugsRadioFavorite].self, from: Data(raw.utf8))) ?? []
+    }
+
+    static func write(_ items: [NugsRadioFavorite]) -> String {
+        guard let data = try? JSONEncoder().encode(items) else { return "[]" }
+        return String(decoding: data, as: UTF8.self)
+    }
+}
+
 struct BrowseDestination: Hashable {
     let title: String
     let objectID: String
@@ -346,6 +363,7 @@ struct BrowseSectionsView: View {
     @AppStorage(UDKey.tuneInSearchEnabled) private var tuneInEnabled = false
     @AppStorage(UDKey.calmRadioEnabled) private var calmRadioEnabled = false
     @AppStorage(UDKey.somaFMEnabled) private var somaFMEnabled = false
+    @AppStorage("nugsRadioFavorites") private var nugsRadioFavorites = "[]"
     @AppStorage(UDKey.sunoEnabled) private var sunoEnabled = false
     @AppStorage(UDKey.appleMusicSearchEnabled) private var appleMusicEnabled = false
     @AppStorage(UDKey.appleMusicKitConnected) private var appleMusicKitConnected = false
@@ -604,10 +622,27 @@ struct BrowseSectionsView: View {
             !$0.objectID.hasPrefix("A:") && !$0.objectID.hasPrefix("S:")
                 && !$0.objectID.hasPrefix("MS:")   // shown under Choragus Sources
         }
-        if !nonLibrary.isEmpty {
+        let nugsSaved = NugsRadioFavorite.read(nugsRadioFavorites)
+        if !nonLibrary.isEmpty || !nugsSaved.isEmpty {
             sectionCard {
                 CollapsibleSectionHeader(title: L10n.favorites, isExpanded: $favoritesExpanded)
                 if favoritesExpanded {
+                    ForEach(nugsSaved) { favorite in
+                        Button {
+                            let service = smapiManager.availableServices.first { $0.id == favorite.serviceID }
+                            onNavigate(BrowseDestination(title: favorite.title,
+                                                         objectID: "SMAPI:\(favorite.serviceID):\(favorite.itemID)",
+                                                         smapiService: service))
+                        } label: {
+                            Label(favorite.title, systemImage: "star.fill")
+                        }
+                        .buttonStyle(BrowseRowButtonStyle())
+                        .contextMenu {
+                            Button("Remove from Choragus Favorites", role: .destructive) {
+                                nugsRadioFavorites = NugsRadioFavorite.write(nugsSaved.filter { $0.id != favorite.id })
+                            }
+                        }
+                    }
                     ForEach(nonLibrary) { section in
                         Button {
                             onNavigate(BrowseDestination(title: section.title, objectID: section.objectID))
@@ -771,6 +806,7 @@ struct BrowseListView: View {
     private var showsFilters: Bool { vm.showsFilters }
     private var availableFilters: [String] { vm.availableFilters }
     @State private var sortOrder: BrowseSortOption = .relevance
+    @AppStorage("nugsRadioFavorites") private var nugsRadioFavorites = "[]"
     private var filteredItems: [BrowseItem] { vm.filteredItems }
     private var sortedItems: [BrowseItem] { sortOrder.apply(vm.filteredItems) }
     private func serviceLabel(for item: BrowseItem) -> String? { vm.serviceLabel(for: item) }
@@ -1101,9 +1137,21 @@ struct BrowseListView: View {
 
     @ViewBuilder
     private func contextMenuItems(for item: BrowseItem) -> some View {
+        let isRadio = item.resourceURI.map(URIPrefix.isRadio) ?? false ||
+                      item.itemClass == .radioStation || item.itemClass == .radioShow
+        if isRadio, let serviceID = smapiServiceID, serviceID == ServiceID.nugs {
+            let itemID = SMAPIPrefix.strip(item.objectID, serviceID: serviceID)
+            let saved = NugsRadioFavorite.read(nugsRadioFavorites)
+            let exists = saved.contains { $0.serviceID == serviceID && $0.itemID == itemID }
+            Button(exists ? "Remove from Choragus Favorites" : "Save to Choragus Favorites") {
+                let updated = exists
+                    ? saved.filter { !($0.serviceID == serviceID && $0.itemID == itemID) }
+                    : saved + [NugsRadioFavorite(serviceID: serviceID, itemID: itemID, title: item.title)]
+                nugsRadioFavorites = NugsRadioFavorite.write(updated)
+            }
+            Divider()
+        }
         if let group = group {
-            let isRadio = item.resourceURI.map(URIPrefix.isRadio) ?? false ||
-                          item.itemClass == .radioStation || item.itemClass == .radioShow
             if item.isPlayable {
                 Button(L10n.playNow) {
                     let capturedItem = item
@@ -1212,6 +1260,18 @@ struct BrowseItemRow: View {
         sonosManager.serviceLabel(for: item)
     }
 
+    private var isNugsItem: Bool {
+        item.objectID.hasPrefix("\(SMAPIPrefix.lower)\(ServiceID.nugs):")
+            || sourceLabel?.localizedCaseInsensitiveContains("nugs") == true
+    }
+
+    private static let nugsDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .short
+        formatter.timeStyle = .none
+        return formatter
+    }()
+
     /// "(S1)" / "(S2)" / "(S1/S2)" for a library share root, shown only when
     /// more than one Sonos system is on the network. nil for everything else.
     private var shareAvailabilityNote: String? {
@@ -1249,7 +1309,17 @@ struct BrowseItemRow: View {
                 }
 
                 HStack(spacing: 6) {
-                    if !item.artist.isEmpty || !item.album.isEmpty || item.releaseYear != nil {
+                    if isNugsItem, let date = item.releaseDate {
+                        Text(Self.nugsDateFormatter.string(from: date))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    } else if isNugsItem, let summary = item.summary, !summary.isEmpty {
+                        Text(summary)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    } else if !item.artist.isEmpty || !item.album.isEmpty || item.releaseYear != nil {
                         let parts = [item.artist, item.album].filter { !$0.isEmpty }
                         let meta = parts.joined(separator: " — ")
                         let yearStr = item.releaseYear.map { " (\($0))" } ?? ""
@@ -2365,6 +2435,7 @@ struct SMAPIServiceSearchView: View {
     @State private var browseRootItems: [BrowseItem] = []
     @State private var searchRootItems: [BrowseItem] = []
     @State private var sortOrder: BrowseSortOption = .relevance
+    @AppStorage("nugsRadioFavorites") private var nugsRadioFavorites = "[]"
     /// Transient playback-failure banner. Clears itself after 4 s so the
     /// user sees the reason (e.g. Plex SMAPI rejection) without needing
     /// to open the log.
@@ -2792,6 +2863,23 @@ struct SMAPIServiceSearchView: View {
                         try? await sonosManager.addBrowseItemToQueue(item, in: group)
                         try? await sonosManager.play(group: group)
                     }
+                }
+            }
+
+            let isRadio = item.resourceURI.map(URIPrefix.isRadio) ?? false
+                || item.itemClass == .radioStation || item.itemClass == .radioShow
+            let isNugsService = serviceID == ServiceID.nugs || serviceName.localizedCaseInsensitiveContains("nugs")
+            let isNugsRadio = isRadio || item.title.localizedCaseInsensitiveContains("radio")
+                || item.summary?.localizedCaseInsensitiveContains("radio") == true
+            if isNugsService && isNugsRadio {
+                let itemID = SMAPIPrefix.strip(item.objectID, serviceID: serviceID)
+                let saved = NugsRadioFavorite.read(nugsRadioFavorites)
+                let exists = saved.contains { $0.serviceID == serviceID && $0.itemID == itemID }
+                Button(exists ? "Remove from Choragus Favorites" : "Save to Choragus Favorites") {
+                    let updated = exists
+                        ? saved.filter { !($0.serviceID == serviceID && $0.itemID == itemID) }
+                        : saved + [NugsRadioFavorite(serviceID: serviceID, itemID: itemID, title: item.title)]
+                    nugsRadioFavorites = NugsRadioFavorite.write(updated)
                 }
             }
         }

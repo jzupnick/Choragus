@@ -21,6 +21,8 @@ public struct SMAPIMediaItem {
     public let canBrowse: Bool
     public let uri: String // for playback
     public let metadata: String // DIDL for playback
+    public var releaseDate: String? = nil
+    public var summary: String = ""
 }
 
 public final class SMAPIClient {
@@ -558,7 +560,10 @@ public final class SMAPIClient {
                     : (element.contains("canPlay") ? extractValue(from: element, tag: "canPlay") == "true" : true),
                 canBrowse: element.contains("canEnumerate") ? extractValue(from: element, tag: "canEnumerate") == "true" : element.contains("mediaCollection"),
                 uri: extractValue(from: element, tag: "uri") ?? "",
-                metadata: ""
+                metadata: "",
+                releaseDate: extractValue(from: element, tag: "releaseDate"),
+                summary: extractValue(from: element, tag: "summary")
+                    ?? extractValue(from: element, tag: "description") ?? ""
             )
             if !item.id.isEmpty { items.append(item) }
         }

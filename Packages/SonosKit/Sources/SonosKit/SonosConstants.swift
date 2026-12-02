@@ -106,6 +106,7 @@ public enum ServiceID {
     public static let tidal = 174
     public static let amazonMusic = 201
     public static let appleMusic = 204
+    public static let nugs = 222
     public static let plex = 212
     public static let audible = 239
     public static let tuneIn = 254
